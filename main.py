@@ -1,134 +1,225 @@
+"""Victoria Golf Croquet - tarjeta de torneo (manana y tarde).
+Cada turno tiene 6 aros, cada aro selecciona una vuelta de 1 a 10.
+Menor suma de vueltas = mejor puntaje.
 """
-Tarjeta de Control Personal - Golf Croquet
-App simple para marcar, por equipo, en qué vuelta (1 a 10) se pasó
-cada uno de los 6 aros (A.I a A.VI), y calcular el TOTAL (suma de vueltas).
-En golf croquet: menos vueltas = mejor puntaje.
-"""
+
+from datetime import datetime
 
 from kivy.app import App
-from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.gridlayout import GridLayout
-from kivy.uix.togglebutton import ToggleButton
-from kivy.uix.label import Label
-from kivy.uix.button import Button
-from kivy.uix.textinput import TextInput
-from kivy.uix.scrollview import ScrollView
+from kivy.graphics import Color, Ellipse, RoundedRectangle
 from kivy.metrics import dp
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.gridlayout import GridLayout
+from kivy.uix.label import Label
+from kivy.uix.screenmanager import Screen, ScreenManager, NoTransition
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
 
-AROS = ["A.I", "A.II", "A.III", "A.IV", "A.V", "A.VI"]
-VUELTAS = list(range(1, 11))
+VERDE = (0.035, 0.24, 0.13, 1)
+VERDE_MEDIO = (0.07, 0.37, 0.20, 1)
+CREMA = (0.96, 0.92, 0.81, 1)
+DORADO = (0.94, 0.72, 0.20, 1)
+BLANCO = (1, 1, 1, 1)
+AROS = ["ARO I", "ARO II", "ARO III", "ARO IV", "ARO V", "ARO VI"]
+VUELTAS = range(1, 11)
+
+
+def fondo_redondeado(widget, color, radio=14):
+    with widget.canvas.before:
+        Color(*color)
+        forma = RoundedRectangle(pos=widget.pos, size=widget.size,
+                                 radius=[dp(radio)])
+    def actualizar(*_):
+        forma.pos = widget.pos
+        forma.size = widget.size
+    widget.bind(pos=actualizar, size=actualizar)
+
+
+class Bocha(Button):
+    """Boton circular; la seleccion se controla por cada aro."""
+    def __init__(self, numero, accion, **kwargs):
+        super().__init__(text=str(numero), font_size=dp(17), bold=True,
+                         background_normal='', background_down='',
+                         background_color=(0, 0, 0, 0),
+                         color=VERDE, **kwargs)
+        self.numero = numero
+        self.seleccionada = False
+        with self.canvas.before:
+            self.color_bocha = Color(*CREMA)
+            self.circulo = Ellipse(pos=self.pos, size=(dp(42), dp(42)))
+        self.bind(pos=self.reubicar, size=self.reubicar)
+        self.bind(on_release=lambda *_: accion(self.numero))
+        self.reubicar()
+
+    def reubicar(self, *_):
+        lado = max(dp(10), min(self.width - dp(8), self.height - dp(5), dp(44)))
+        self.circulo.size = (lado, lado)
+        self.circulo.pos = (self.center_x - lado / 2,
+                            self.center_y - lado / 2)
+
+    def seleccionar(self, activo):
+        self.seleccionada = activo
+        self.color_bocha.rgba = DORADO if activo else CREMA
 
 
 class FilaAro(BoxLayout):
-    """Una fila de la tarjeta: nombre del aro + botones 1-10 (selección única)."""
-
-    def __init__(self, nombre_aro, on_change, **kwargs):
-        super().__init__(orientation="horizontal", spacing=dp(4),
-                          size_hint_y=None, height=dp(48), **kwargs)
-        self.nombre_aro = nombre_aro
-        self.on_change = on_change
+    def __init__(self, nombre_aro, al_cambiar, **kwargs):
+        super().__init__(orientation='vertical', spacing=dp(3),
+                         padding=[dp(8), dp(6), dp(8), dp(6)],
+                         size_hint_y=None, height=dp(126), **kwargs)
+        fondo_redondeado(self, VERDE_MEDIO)
         self.valor = None
-        self.botones = {}
+        self.al_cambiar = al_cambiar
+        self.bocha_por_numero = {}
+        self.add_widget(Label(text=nombre_aro, color=DORADO, bold=True,
+                              font_size=dp(16), size_hint_y=None,
+                              height=dp(24)))
+        rejilla = GridLayout(cols=5, rows=2, spacing=dp(2))
+        for numero in VUELTAS:
+            bocha = Bocha(numero, self.marcar)
+            self.bocha_por_numero[numero] = bocha
+            rejilla.add_widget(bocha)
+        self.add_widget(rejilla)
 
-        lbl = Label(text=nombre_aro, size_hint_x=None, width=dp(60), bold=True)
-        self.add_widget(lbl)
-
-        for v in VUELTAS:
-            btn = ToggleButton(text=str(v), group=nombre_aro,
-                                size_hint_x=None, width=dp(40))
-            btn.bind(on_press=self._make_handler(v))
-            self.botones[v] = btn
-            self.add_widget(btn)
-
-    def _make_handler(self, valor):
-        def handler(instance):
-            # Si se vuelve a tocar el mismo botón ya activo, Kivy lo mantiene
-            # presionado dentro del grupo (no permite deseleccionar solo);
-            # replicamos "deseleccionar" tocando el mismo valor otra vez.
-            if self.valor == valor and instance.state == "down":
-                # permitir deselección manual
-                pass
-            if instance.state == "down":
-                self.valor = valor
-            else:
-                if self.valor == valor:
-                    self.valor = None
-            self.on_change()
-        return handler
+    def marcar(self, numero):
+        # Tocar dos veces la misma bocha la desmarca.
+        self.valor = None if self.valor == numero else numero
+        for n, bocha in self.bocha_por_numero.items():
+            bocha.seleccionar(n == self.valor)
+        self.al_cambiar()
 
     def reset(self):
         self.valor = None
-        for btn in self.botones.values():
-            btn.state = "normal"
+        for bocha in self.bocha_por_numero.values():
+            bocha.seleccionar(False)
+
+
+class TarjetaTurno(ScrollView):
+    def __init__(self, al_cambiar, **kwargs):
+        super().__init__(do_scroll_x=False, bar_width=dp(5), **kwargs)
+        contenido = GridLayout(cols=1, spacing=dp(9),
+                               padding=[dp(4), dp(9), dp(4), dp(10)],
+                               size_hint_y=None)
+        contenido.bind(minimum_height=contenido.setter('height'))
+        self.filas = [FilaAro(nombre, al_cambiar) for nombre in AROS]
+        for fila in self.filas:
+            contenido.add_widget(fila)
+        self.add_widget(contenido)
+
+    def resultados(self):
+        valores = [fila.valor for fila in self.filas]
+        seleccionados = [v for v in valores if v is not None]
+        return sum(seleccionados), len(seleccionados)
+
+    def reset(self):
+        for fila in self.filas:
+            fila.reset()
 
 
 class TarjetaControl(BoxLayout):
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", spacing=dp(6),
-                          padding=dp(10), **kwargs)
+        super().__init__(orientation='vertical', padding=dp(10),
+                         spacing=dp(7), **kwargs)
+        fondo_redondeado(self, VERDE, radio=0)
 
-        titulo = Label(text="TARJETA DE CONTROL PERSONAL",
-                        font_size=dp(20), bold=True,
-                        size_hint_y=None, height=dp(40))
-        self.add_widget(titulo)
+        encabezado = BoxLayout(orientation='vertical', size_hint_y=None,
+                               height=dp(63), spacing=dp(0))
+        encabezado.add_widget(Label(text='VICTORIA GOLF CROQUET',
+                                   font_size=dp(22), bold=True, color=CREMA))
+        encabezado.add_widget(Label(text='Grupo 7 Colinas  |  Torneo',
+                                   font_size=dp(14), color=DORADO))
+        self.add_widget(encabezado)
 
-        fila_equipo = BoxLayout(orientation="horizontal", size_hint_y=None,
-                                 height=dp(40), spacing=dp(6))
-        fila_equipo.add_widget(Label(text="EQUIPO:", size_hint_x=None,
-                                      width=dp(80), bold=True))
-        self.equipo_input = TextInput(text="1", multiline=False,
-                                       input_filter=None)
-        fila_equipo.add_widget(self.equipo_input)
-        self.add_widget(fila_equipo)
+        datos = GridLayout(cols=2, size_hint_y=None, height=dp(92),
+                           spacing=[dp(8), dp(6)],
+                           cols_minimum={0: dp(105)})
+        datos.add_widget(Label(text='Fecha torneo:', bold=True,
+                               color=CREMA, size_hint_x=None, width=dp(105)))
+        self.fecha_input = TextInput(text=datetime.now().strftime('%d/%m/%Y'),
+                                     multiline=False, font_size=dp(18),
+                                     background_color=CREMA,
+                                     foreground_color=VERDE, padding=[dp(8), dp(8)])
+        datos.add_widget(self.fecha_input)
+        datos.add_widget(Label(text='Equipo:', bold=True, color=CREMA,
+                               size_hint_x=None, width=dp(105)))
+        self.equipo_input = TextInput(text='1', multiline=False,
+                                      font_size=dp(18), background_color=CREMA,
+                                      foreground_color=VERDE,
+                                      padding=[dp(8), dp(8)])
+        datos.add_widget(self.equipo_input)
+        self.add_widget(datos)
 
-        scroll = ScrollView(size_hint=(1, 1))
-        filas_container = GridLayout(cols=1, size_hint_y=None, spacing=dp(4))
-        filas_container.bind(minimum_height=filas_container.setter("height"))
+        pestanas = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+        self.botones_turno = {}
+        for clave, titulo in [('manana', 'MAÑANA'), ('tarde', 'TARDE')]:
+            boton = Button(text=titulo, font_size=dp(17), bold=True,
+                           background_normal='', background_down='',
+                           color=VERDE)
+            boton.bind(on_release=lambda _, k=clave: self.cambiar_turno(k))
+            self.botones_turno[clave] = boton
+            pestanas.add_widget(boton)
+        self.add_widget(pestanas)
 
-        self.filas = []
-        for aro in AROS:
-            fila = FilaAro(aro, self.actualizar_total)
-            self.filas.append(fila)
-            filas_container.add_widget(fila)
+        self.pantallas = ScreenManager(transition=NoTransition())
+        self.tarjetas = {}
+        for clave in ('manana', 'tarde'):
+            pantalla = Screen(name=clave)
+            tarjeta = TarjetaTurno(self.actualizar_totales)
+            pantalla.add_widget(tarjeta)
+            self.tarjetas[clave] = tarjeta
+            self.pantallas.add_widget(pantalla)
+        self.add_widget(self.pantallas)
 
-        scroll.add_widget(filas_container)
-        self.add_widget(scroll)
+        resumen = BoxLayout(orientation='vertical', padding=dp(9),
+                            spacing=dp(1), size_hint_y=None, height=dp(113))
+        fondo_redondeado(resumen, VERDE_MEDIO)
+        self.manana_label = Label(color=CREMA, font_size=dp(15))
+        self.tarde_label = Label(color=CREMA, font_size=dp(15))
+        self.total_label = Label(color=DORADO, bold=True, font_size=dp(21))
+        resumen.add_widget(self.manana_label)
+        resumen.add_widget(self.tarde_label)
+        resumen.add_widget(self.total_label)
+        self.add_widget(resumen)
 
-        fila_total = BoxLayout(orientation="horizontal", size_hint_y=None,
-                                height=dp(50), spacing=dp(6))
-        fila_total.add_widget(Label(text="TOTAL:", font_size=dp(18),
-                                     bold=True, size_hint_x=None, width=dp(100)))
-        self.total_label = Label(text="-", font_size=dp(22), bold=True)
-        fila_total.add_widget(self.total_label)
-        self.add_widget(fila_total)
+        boton_nuevo = Button(text='NUEVO TORNEO / LIMPIAR TARJETAS',
+                             size_hint_y=None, height=dp(48),
+                             font_size=dp(14), bold=True, color=VERDE,
+                             background_normal='', background_down='',
+                             background_color=DORADO)
+        boton_nuevo.bind(on_release=self.reset_tarjeta)
+        self.add_widget(boton_nuevo)
+        self.cambiar_turno('manana')
+        self.actualizar_totales()
 
-        botonera = BoxLayout(orientation="horizontal", size_hint_y=None,
-                              height=dp(48), spacing=dp(6))
-        btn_reset = Button(text="Nueva tarjeta")
-        btn_reset.bind(on_press=self.reset_tarjeta)
-        botonera.add_widget(btn_reset)
-        self.add_widget(botonera)
+    def cambiar_turno(self, clave):
+        self.pantallas.current = clave
+        for nombre, boton in self.botones_turno.items():
+            boton.background_color = DORADO if nombre == clave else CREMA
 
-    def actualizar_total(self):
-        valores = [f.valor for f in self.filas]
-        if all(v is not None for v in valores):
-            self.total_label.text = str(sum(valores))
-        else:
-            completados = sum(1 for v in valores if v is not None)
-            self.total_label.text = f"({completados}/6 aros)"
+    def actualizar_totales(self):
+        suma_m, cantidad_m = self.tarjetas['manana'].resultados()
+        suma_t, cantidad_t = self.tarjetas['tarde'].resultados()
+        self.manana_label.text = f'Mañana: {suma_m}  ({cantidad_m}/6 aros)'
+        self.tarde_label.text = f'Tarde: {suma_t}  ({cantidad_t}/6 aros)'
+        completo = cantidad_m + cantidad_t == 12
+        etiqueta = 'TOTAL DEL TORNEO' if completo else 'ACUMULADO PARCIAL'
+        self.total_label.text = f'{etiqueta}: {suma_m + suma_t}'
 
-    def reset_tarjeta(self, instance=None):
-        for fila in self.filas:
-            fila.reset()
-        self.equipo_input.text = ""
-        self.total_label.text = "-"
+    def reset_tarjeta(self, *_):
+        # La fecha queda visible para corregirla o escribir otra.
+        for tarjeta in self.tarjetas.values():
+            tarjeta.reset()
+        self.equipo_input.text = ''
+        self.actualizar_totales()
+        self.cambiar_turno('manana')
 
 
 class CroquetApp(App):
     def build(self):
-        self.title = "Tarjeta de Control Personal"
+        self.title = 'Victoria Golf Croquet'
         return TarjetaControl()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     CroquetApp().run()
