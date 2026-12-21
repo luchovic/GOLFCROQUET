@@ -43,7 +43,18 @@ jobs:
 
       - name: Build APK
         run: |
-          yes | buildozer android debug
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+
+          mkdir -p "$SDK/tools/bin"
+
+          ln -sf "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK/tools/bin/sdkmanager"
+
+          ln -sf "$SDK/cmdline-tools/latest/bin/avdmanager" \
+            "$SDK/tools/bin/avdmanager"
+
+          buildozer android debug
+
 
       - name: List generated files
         if: always()
