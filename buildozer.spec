@@ -6,6 +6,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas
 version = 1.0
 requirements = python3,kivy
+icon.filename = %(source.dir)s/icon.png
 
 orientation = portrait
 fullscreen = 0
